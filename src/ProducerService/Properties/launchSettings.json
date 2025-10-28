@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "ProducerService": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "RabbitMQ__HostName": "localhost",
+        "RabbitMQ__Port": "5672"
+      }
+    }
+  }
+}
+

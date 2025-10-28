@@ -1,0 +1,38 @@
+# Binaries
+**/bin/
+**/obj/
+
+# Test projects
+tests/
+
+# Documentation
+*.md
+README*.md
+DOC*.md
+GUIA*.md
+ANALISE*.md
+VALIDACAO*.md
+TEST*.md
+INSTALACAO*.md
+
+# Scripts
+scripts/
+*.ps1
+*.sh
+
+# Git
+.git/
+.gitignore
+
+# Docker
+docker/
+.docker/
+docker-compose*.yml
+
+# IDE
+.vs/
+.vscode/
+.idea/
+
+# Other
+*.slnLaunch.user

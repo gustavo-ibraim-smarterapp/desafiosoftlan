@@ -1,0 +1,167 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: desafio_rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - desafio-network
+
+  minio:
+    image: minio/minio:latest
+    container_name: desafio_minio
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: minio123
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - ./data/minio:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://127.0.0.1:9000/minio/health/ready || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+    networks:
+      - desafio-network
+
+  minio-setup:
+    image: minio/mc:latest
+    container_name: desafio_minio_setup
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      sleep 5;
+      /usr/bin/mc alias set myminio http://minio:9000 minio minio123;
+      /usr/bin/mc mb myminio/estados --ignore-existing;
+      /usr/bin/mc anonymous set public myminio/estados;
+      echo 'MinIO bucket estados created';
+      exit 0;
+      "
+    networks:
+      - desafio-network
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: desafio_elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    volumes:
+      - ./data/elasticsearch:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://127.0.0.1:9200/_cluster/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - desafio-network
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    container_name: desafio_kibana
+    ports:
+      - "5601:5601"
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: ""
+      ELASTICSEARCH_PASSWORD: ""
+      SERVER_PORT: 5601
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - desafio-network
+
+  web-api:
+    build:
+      context: .
+      dockerfile: src/Web.API/Dockerfile
+    container_name: desafio_webapi
+    ports:
+      - "5000:5000"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:5000
+      - RabbitMQ__HostName=rabbitmq
+      - RabbitMQ__Port=5672
+      - MinIO__Endpoint=minio:9000
+      - MinIO__AccessKey=minio
+      - MinIO__SecretKey=minio123
+      - Elasticsearch__Uri=http://elasticsearch:9200
+    networks:
+      - desafio-network
+
+  producer-service:
+    build:
+      context: .
+      dockerfile: src/ProducerService/Dockerfile
+    container_name: desafio_producer
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      web-api:
+        condition: service_started
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - RabbitMQ__HostName=rabbitmq
+      - RabbitMQ__Port=5672
+      - WebAPI__BaseUrl=http://web-api:5000
+      - Elasticsearch__Uri=http://elasticsearch:9200
+    networks:
+      - desafio-network
+
+  consumer-service:
+    build:
+      context: .
+      dockerfile: src/ConsumerService/Dockerfile
+    container_name: desafio_consumer
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - RabbitMQ__HostName=rabbitmq
+      - RabbitMQ__Port=5672
+      - MinIO__Endpoint=minio:9000
+      - MinIO__AccessKey=minio
+      - MinIO__SecretKey=minio123
+      - MinIO__Bucket=estados
+      - Elasticsearch__Uri=http://elasticsearch:9200
+    networks:
+      - desafio-network
+
+networks:
+  desafio-network:
+    driver: bridge
+
